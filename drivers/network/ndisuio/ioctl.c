@@ -35,14 +35,19 @@ QueryBinding(PIRP Irp, PIO_STACK_LOCATION IrpSp)
 {
     PNDISUIO_ADAPTER_CONTEXT AdapterContext = NULL;
     PNDISUIO_QUERY_BINDING QueryBinding = Irp->AssociatedIrp.SystemBuffer;
-    ULONG BindingLength = IrpSp->Parameters.DeviceIoControl.InputBufferLength;
+    /* The index comes in the input buffer, the result with the names goes
+     * into the output buffer (METHOD_BUFFERED, both share SystemBuffer) */
+    ULONG InputLength = IrpSp->Parameters.DeviceIoControl.InputBufferLength;
+    ULONG BindingLength = IrpSp->Parameters.DeviceIoControl.OutputBufferLength;
     NTSTATUS Status;
     PLIST_ENTRY CurrentEntry;
     KIRQL OldIrql;
     ULONG i;
     ULONG BytesCopied = 0;
 
-    if (QueryBinding && BindingLength >= sizeof(NDISUIO_QUERY_BINDING))
+    if (QueryBinding &&
+        InputLength >= sizeof(ULONG) &&
+        BindingLength >= sizeof(NDISUIO_QUERY_BINDING))
     {
         KeAcquireSpinLock(&GlobalAdapterListLock, &OldIrql);
         i = 0;
@@ -228,8 +233,13 @@ QueryAdapterOid(PIRP Irp, PIO_STACK_LOCATION IrpSp)
     Irp->IoStatus.Information = 0;
 
     QueryOidRequest = Irp->AssociatedIrp.SystemBuffer;
-    RequestLength = IrpSp->Parameters.DeviceIoControl.InputBufferLength;
-    if (QueryOidRequest && RequestLength >= sizeof(NDIS_OID))
+    /* The OID comes in the input buffer, the data goes into the output buffer
+     * (METHOD_BUFFERED, both share SystemBuffer), callers like wpa_supplicant
+     * pass only the header as input */
+    RequestLength = IrpSp->Parameters.DeviceIoControl.OutputBufferLength;
+    if (QueryOidRequest &&
+        IrpSp->Parameters.DeviceIoControl.InputBufferLength >= sizeof(NDIS_OID) &&
+        RequestLength >= sizeof(NDIS_OID))
     {
         /* Setup the NDIS request */
         Request.RequestType = NdisRequestQueryInformation;
@@ -291,6 +301,76 @@ QueryAdapterOid(PIRP Irp, PIO_STACK_LOCATION IrpSp)
 
 static
 NTSTATUS
+SetEtherType(PIRP Irp, PIO_STACK_LOCATION IrpSp)
+{
+    PNDISUIO_ADAPTER_CONTEXT AdapterContext = IrpSp->FileObject->FsContext;
+    PUSHORT EtherTypes = Irp->AssociatedIrp.SystemBuffer;
+    ULONG Length = IrpSp->Parameters.DeviceIoControl.InputBufferLength;
+    PNDISUIO_PACKET_ENTRY PacketEntry;
+    PLIST_ENTRY CurrentEntry, NextEntry;
+    LIST_ENTRY DiscardList;
+    ULONG Count, i;
+    KIRQL OldIrql;
+    NTSTATUS Status;
+
+    /* An array of USHORTs in network byte order, an empty one removes the filter */
+    Count = Length / sizeof(USHORT);
+    if ((Length % sizeof(USHORT)) != 0 ||
+        Count > NDISUIO_MAX_ETHER_TYPES ||
+        (Count != 0 && EtherTypes == NULL))
+    {
+        Status = STATUS_INVALID_PARAMETER;
+    }
+    else
+    {
+        InitializeListHead(&DiscardList);
+
+        KeAcquireSpinLock(&AdapterContext->Spinlock, &OldIrql);
+
+        for (i = 0; i < Count; i++)
+        {
+            AdapterContext->EtherTypes[i] = EtherTypes[i];
+        }
+        AdapterContext->EtherTypeCount = Count;
+
+        /* Frames queued before do not reach the reader if they do not match */
+        CurrentEntry = AdapterContext->PacketList.Flink;
+        while (CurrentEntry != &AdapterContext->PacketList)
+        {
+            NextEntry = CurrentEntry->Flink;
+            PacketEntry = CONTAINING_RECORD(CurrentEntry, NDISUIO_PACKET_ENTRY, ListEntry);
+            if (!IsEtherTypeAccepted(AdapterContext,
+                                     PacketEntry->PacketData,
+                                     PacketEntry->PacketLength))
+            {
+                RemoveEntryList(CurrentEntry);
+                InsertTailList(&DiscardList, CurrentEntry);
+            }
+            CurrentEntry = NextEntry;
+        }
+
+        KeReleaseSpinLock(&AdapterContext->Spinlock, OldIrql);
+
+        while (!IsListEmpty(&DiscardList))
+        {
+            CurrentEntry = RemoveHeadList(&DiscardList);
+            ExFreePool(CONTAINING_RECORD(CurrentEntry, NDISUIO_PACKET_ENTRY, ListEntry));
+        }
+
+        DPRINT("Set %u EtherTypes on adapter %wZ\n", Count, &AdapterContext->DeviceName);
+        Status = STATUS_SUCCESS;
+    }
+
+    Irp->IoStatus.Status = Status;
+    Irp->IoStatus.Information = 0;
+
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+
+    return Status;
+}
+
+static
+NTSTATUS
 OpenDeviceReadWrite(PIRP Irp, PIO_STACK_LOCATION IrpSp)
 {
     PFILE_OBJECT FileObject = IrpSp->FileObject;
@@ -334,6 +414,9 @@ OpenDeviceReadWrite(PIRP Irp, PIO_STACK_LOCATION IrpSp)
             {
                 /* Add a reference */
                 ReferenceAdapterContext(AdapterContext);
+
+                /* A new reader starts without an EtherType filter */
+                AdapterContext->EtherTypeCount = 0;
                 Status = STATUS_SUCCESS;
             }
         }
@@ -535,6 +618,9 @@ NduDispatchDeviceControl(PDEVICE_OBJECT DeviceObject,
 
                         case IOCTL_NDISUIO_QUERY_OID_VALUE:
                             return QueryAdapterOid(Irp, IrpSp);
+
+                        case IOCTL_NDISUIO_SET_ETHER_TYPE:
+                            return SetEtherType(Irp, IrpSp);
 
                         default:
                             DPRINT1("Unimplemented\n");

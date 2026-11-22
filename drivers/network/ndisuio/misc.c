@@ -174,3 +174,33 @@ DereferenceAdapterContextWithOpenEntry(PNDISUIO_ADAPTER_CONTEXT AdapterContext,
     /* Release the adapter context lock */
     KeReleaseSpinLock(&AdapterContext->Spinlock, OldIrql);
 }
+
+/* Checks a received frame against the EtherType filter of the reader,
+ * the caller holds the adapter context lock */
+BOOLEAN
+IsEtherTypeAccepted(PNDISUIO_ADAPTER_CONTEXT AdapterContext,
+                    PUCHAR Header,
+                    ULONG HeaderLength)
+{
+    USHORT EtherType;
+    ULONG i;
+
+    /* No filter, the reader gets every frame */
+    if (AdapterContext->EtherTypeCount == 0)
+        return TRUE;
+
+    /* Too short to have an EtherType */
+    if (HeaderLength < NDISUIO_ETHER_TYPE_OFFSET + sizeof(USHORT))
+        return FALSE;
+
+    /* Both are in network byte order */
+    RtlCopyMemory(&EtherType, Header + NDISUIO_ETHER_TYPE_OFFSET, sizeof(USHORT));
+
+    for (i = 0; i < AdapterContext->EtherTypeCount; i++)
+    {
+        if (AdapterContext->EtherTypes[i] == EtherType)
+            return TRUE;
+    }
+
+    return FALSE;
+}

@@ -107,13 +107,21 @@ NduSendComplete(NDIS_HANDLE ProtocolBindingContext,
                 PNDIS_PACKET Packet,
                 NDIS_STATUS Status)
 {
-    PNDISUIO_ADAPTER_CONTEXT AdapterContext = ProtocolBindingContext;
+    PNDISUIO_SEND_CONTEXT SendContext = NDISUIO_SEND_CONTEXT_FROM_PACKET(Packet);
 
-    DPRINT("Asynchronous adapter send completed\n");
+    UNREFERENCED_PARAMETER(ProtocolBindingContext);
 
-    /* Store the final status and signal the event */
-    AdapterContext->AsyncStatus = Status;
-    KeSetEvent(&AdapterContext->AsyncEvent, IO_NO_INCREMENT, FALSE);
+    /* Each send waits on its own event, the adapter's AsyncEvent belongs to
+     * the OID requests, a request completion must not end a pending send */
+    if (SendContext == NULL)
+    {
+        DPRINT1("Send completion for packet %p without a waiting send\n", Packet);
+        return;
+    }
+
+    /* The waiter returns at once, the context is not used after the event */
+    SendContext->Status = Status;
+    KeSetEvent(&SendContext->Event, IO_NO_INCREMENT, FALSE);
 }
 
 VOID
@@ -177,11 +185,20 @@ NduReceive(NDIS_HANDLE ProtocolBindingContext,
     PNDIS_PACKET Packet;
     NDIS_STATUS Status;
     UINT BytesTransferred;
+    BOOLEAN Accepted;
+    KIRQL OldIrql;
 
     DPRINT("Received a %d byte packet\n", PacketSize);
 
     /* Discard if nobody is waiting for it */
     if (AdapterContext->OpenCount == 0)
+        return NDIS_STATUS_NOT_ACCEPTED;
+
+    /* Discard frames of EtherTypes the reader did not ask for */
+    KeAcquireSpinLock(&AdapterContext->Spinlock, &OldIrql);
+    Accepted = IsEtherTypeAccepted(AdapterContext, HeaderBuffer, HeaderBufferSize);
+    KeReleaseSpinLock(&AdapterContext->Spinlock, OldIrql);
+    if (!Accepted)
         return NDIS_STATUS_NOT_ACCEPTED;
 
     /* Allocate a buffer to hold the packet data and header */
@@ -262,10 +279,8 @@ NduReceive(NDIS_HANDLE ProtocolBindingContext,
                                 &PacketEntry->ListEntry,
                                 &AdapterContext->Spinlock);
 
-    /* Signal the read event */
-    KeSetEvent(&AdapterContext->PacketReadEvent,
-               IO_NETWORK_INCREMENT,
-               FALSE);
+    /* Hand it to a waiting read */
+    NduServicePendingReads(AdapterContext);
 
     return NDIS_STATUS_SUCCESS;
 }
@@ -306,7 +321,8 @@ UnbindAdapterByContext(PNDISUIO_ADAPTER_CONTEXT AdapterContext)
 
     DPRINT("Unbinding adapter %wZ\n", &AdapterContext->DeviceName);
 
-    /* FIXME: We don't do anything with outstanding reads */
+    /* Outstanding reads cannot get a packet anymore */
+    NduCancelPendingReads(AdapterContext, NULL);
 
     /* Remove the adapter context from the global list */
     KeAcquireSpinLock(&GlobalAdapterListLock, &OldIrql);
@@ -403,6 +419,7 @@ BindAdapterByName(PNDIS_STRING DeviceName)
     KeInitializeEvent(&AdapterContext->PacketReadEvent, SynchronizationEvent, FALSE);
     KeInitializeSpinLock(&AdapterContext->Spinlock);
     InitializeListHead(&AdapterContext->PacketList);
+    InitializeListHead(&AdapterContext->PendingReadList);
     InitializeListHead(&AdapterContext->OpenEntryList);
     AdapterContext->OpenCount = 0;
 

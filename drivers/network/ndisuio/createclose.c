@@ -37,6 +37,30 @@ NduDispatchCreate(PDEVICE_OBJECT DeviceObject,
 
 NTSTATUS
 NTAPI
+NduDispatchCleanup(PDEVICE_OBJECT DeviceObject,
+                   PIRP Irp)
+{
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    PNDISUIO_ADAPTER_CONTEXT AdapterContext = IrpSp->FileObject->FsContext;
+
+    ASSERT(DeviceObject == GlobalDeviceObject);
+
+    DPRINT("Cleanup of file object 0x%x\n", IrpSp->FileObject);
+
+    /* The last handle is closed, waiting reads of this handle end now,
+     * the close only comes once they are completed */
+    if (AdapterContext != NULL)
+        NduCancelPendingReads(AdapterContext, IrpSp->FileObject);
+
+    Irp->IoStatus.Status = STATUS_SUCCESS;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS
+NTAPI
 NduDispatchClose(PDEVICE_OBJECT DeviceObject,
                  PIRP Irp)
 {

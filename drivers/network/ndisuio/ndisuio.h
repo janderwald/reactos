@@ -16,6 +16,12 @@ extern NDIS_HANDLE GlobalProtocolHandle;
 extern LIST_ENTRY GlobalAdapterList;
 extern KSPIN_LOCK GlobalAdapterListLock;
 
+/* EtherTypes one reader can filter for */
+#define NDISUIO_MAX_ETHER_TYPES 4
+
+/* Offset of the EtherType in an Ethernet header */
+#define NDISUIO_ETHER_TYPE_OFFSET 12
+
 typedef struct _NDISUIO_ADAPTER_CONTEXT
 {
     /* Asynchronous completion */
@@ -36,6 +42,14 @@ typedef struct _NDISUIO_ADAPTER_CONTEXT
     /* Receive packet list */
     LIST_ENTRY PacketList;
     KEVENT PacketReadEvent;
+
+    /* Read IRPs waiting for a packet, protected by the cancel spin lock */
+    LIST_ENTRY PendingReadList;
+
+    /* EtherTypes the reader receives (IOCTL_NDISUIO_SET_ETHER_TYPE),
+     * in network byte order, no entry receives all frames */
+    ULONG EtherTypeCount;
+    USHORT EtherTypes[NDISUIO_MAX_ETHER_TYPES];
 
     /* Mac options */
     ULONG MacOptions;
@@ -61,6 +75,16 @@ typedef struct _NDISUIO_OPEN_ENTRY
     /* List entry */
     LIST_ENTRY ListEntry;
 } NDISUIO_OPEN_ENTRY, *PNDISUIO_OPEN_ENTRY;
+
+/* Completion of one send, the packet points to it in ProtocolReserved */
+typedef struct _NDISUIO_SEND_CONTEXT
+{
+    KEVENT Event;
+    NDIS_STATUS Status;
+} NDISUIO_SEND_CONTEXT, *PNDISUIO_SEND_CONTEXT;
+
+#define NDISUIO_SEND_CONTEXT_FROM_PACKET(Packet) \
+    (*(PNDISUIO_SEND_CONTEXT *)&(Packet)->ProtocolReserved[0])
 
 typedef struct _NDISUIO_PACKET_ENTRY
 {
@@ -88,6 +112,11 @@ NTSTATUS
 NTAPI
 NduDispatchClose(PDEVICE_OBJECT DeviceObject,
                  PIRP Irp);
+
+NTSTATUS
+NTAPI
+NduDispatchCleanup(PDEVICE_OBJECT DeviceObject,
+                   PIRP Irp);
 
 /* ioctl.c */
 NTSTATUS
@@ -121,6 +150,11 @@ ReferenceAdapterContext(PNDISUIO_ADAPTER_CONTEXT AdapterContext);
 VOID
 DereferenceAdapterContextWithOpenEntry(PNDISUIO_ADAPTER_CONTEXT AdapterContext,
                                        PNDISUIO_OPEN_ENTRY OpenEntry);
+
+BOOLEAN
+IsEtherTypeAccepted(PNDISUIO_ADAPTER_CONTEXT AdapterContext,
+                    PUCHAR Header,
+                    ULONG HeaderLength);
 
 /* protocol.c */
 VOID
@@ -212,5 +246,12 @@ NTSTATUS
 NTAPI
 NduDispatchWrite(PDEVICE_OBJECT DeviceObject,
                  PIRP Irp);
+
+VOID
+NduServicePendingReads(PNDISUIO_ADAPTER_CONTEXT AdapterContext);
+
+VOID
+NduCancelPendingReads(PNDISUIO_ADAPTER_CONTEXT AdapterContext,
+                      PFILE_OBJECT FileObject);
 
 #endif /* __NDISUIO_H */
