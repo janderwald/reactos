@@ -889,7 +889,8 @@ VOID NTAPI ProtocolStatus(
             break;
 
         default:
-            DbgPrint("Unhandled status: %x", GeneralStatus);
+            /* Miniports indicate vendor specific status codes too, ignore them */
+            TI_DbgPrint(DEBUG_DATALINK, ("Unhandled status: %x\n", GeneralStatus));
             ExFreePoolWithTag(Context, CONTEXT_TAG);
             return;
     }
