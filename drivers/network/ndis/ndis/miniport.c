@@ -3025,7 +3025,9 @@ NdisMSleep(
 
   PAGED_CODE();
 
-  DueTime.QuadPart = (-1) * 10 * MicrosecondsToSleep;
+  /* relative time in 100ns units, computed in 64 bit: a 32 bit unsigned product
+   * would be positive, an absolute time in the past, and the timer would not wait */
+  DueTime.QuadPart = -10LL * (LONGLONG)MicrosecondsToSleep;
 
   KeInitializeTimer(&Timer);
   KeSetTimer(&Timer, DueTime, 0);
