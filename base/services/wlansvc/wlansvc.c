@@ -48,6 +48,8 @@ ServiceControlHandler(DWORD dwControl,
         case SERVICE_CONTROL_STOP:
             UpdateServiceStatus(ServiceStatusHandle, SERVICE_STOP_PENDING, 1);
             RpcMgmtStopServerListening(NULL);
+            /* Disconnects and gives the adapters back to NDISUIO */
+            WlanSupStop();
             UpdateServiceStatus(ServiceStatusHandle, SERVICE_STOPPED, 0);
             break;
         case SERVICE_CONTROL_INTERROGATE:
@@ -79,6 +81,14 @@ ServiceMain(DWORD argc, LPWSTR *argv)
     ServiceStatusHandle = RegisterServiceCtrlHandlerExW(ServiceName,
                                                         ServiceControlHandler,
                                                         NULL);
+
+    /* The supplicant posts notifications and reads the profiles */
+    WlanSvcInitHandles();
+    WlanSvcInitProfileStore();
+
+    /* The RPC calls fail with ERROR_SERVICE_NOT_ACTIVE without it */
+    if (WlanSupStart() != ERROR_SUCCESS)
+        DPRINT1("wpa_supplicant did not start\n");
 
     UpdateServiceStatus(ServiceStatusHandle, SERVICE_RUNNING, 0);
 
