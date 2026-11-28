@@ -14,6 +14,7 @@ add_subdirectory(telnet)
 add_subdirectory(tracert)
 add_subdirectory(whois)
 add_subdirectory(wlanconf)
+add_subdirectory(wlantest)
 add_subdirectory(wpa_supplicant)
 
 
