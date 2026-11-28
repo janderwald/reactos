@@ -2,12 +2,12 @@
  * WLAN Service interface definition
  */
 
-#include <ms-dtyp.idl>
-#include <wlanapi.h>
+import "wlanapi_types.idl";
 
 typedef [context_handle] PVOID WLANSVC_RPC_HANDLE;
 typedef WLANSVC_RPC_HANDLE *LPWLANSVC_RPC_HANDLE;
 typedef [handle, string] LPWSTR WLANSVC_HANDLE;
+typedef [string] wchar_t *WLANSVC_PROFILE_NAME;
 
 /* FIXME */
 typedef struct struct_C {
@@ -186,7 +186,7 @@ interface wlansvc_interface
         [in] const GUID* pInterfaceGuid,
         [in][string] wchar_t * strProfileName,
         [out][ref][string] wchar_t ** pstrProfileXml,
-        [out] LPDWORD pdwFlags,
+        [in, out] LPDWORD pdwFlags,
         [in, out][unique] LPDWORD pdwGrantedAccess);
 
     /* Function: 0x13 */
@@ -207,7 +207,7 @@ interface wlansvc_interface
         [in] WLANSVC_RPC_HANDLE hClientHandle,
         [in] const GUID* pInterfaceGuid,
         [in] DWORD dwItems,
-        [in] /* [string] */ [size_is(dwItems)] /* wchar_t */ BYTE ** strProfileNames); /* FIXME */
+        [in][size_is(dwItems)] WLANSVC_PROFILE_NAME * strProfileNames);
 
     /* Function: 0x16 */
     DWORD _RpcGetProfileList(
@@ -356,5 +356,13 @@ interface wlansvc_interface
         [out] WLAN_OPCODE_VALUE_TYPE *pValueType,
         [out][ref][string] wchar_t ** pstrCurrentSDDL,
         [out] LPDWORD pdwGrantedAccess);
+
+    /* Function: 0x2A, ReactOS only
+     * Calls on a context handle are serialized, a call waiting in
+     * _RpcAsyncGetNotification would block all other calls of the client.
+     * The notifications of hClientHandle are received on a second handle. */
+    DWORD _RpcOpenNotificationHandle(
+        [in] WLANSVC_RPC_HANDLE hClientHandle,
+        [out] WLANSVC_RPC_HANDLE *phNotificationHandle);
 
 }
