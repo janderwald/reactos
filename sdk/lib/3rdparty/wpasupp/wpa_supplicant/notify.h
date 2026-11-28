@@ -22,6 +22,14 @@ enum nan_service_protocol_type;
 struct nan_discovery_result;
 struct pr_device;
 
+/* ReactOS: wlansvc runs the supplicant in its process and follows the
+ * interfaces with these, NULL in wpa_supplicant.exe */
+extern void (*wpas_reactos_state_hook)(struct wpa_supplicant *wpa_s,
+				       enum wpa_states new_state,
+				       enum wpa_states old_state);
+extern void (*wpas_reactos_scan_done_hook)(struct wpa_supplicant *wpa_s,
+					   int success);
+
 int wpas_notify_supplicant_initialized(struct wpa_global *global);
 void wpas_notify_supplicant_deinitialized(struct wpa_global *global);
 int wpas_notify_iface_added(struct wpa_supplicant *wpa_s);

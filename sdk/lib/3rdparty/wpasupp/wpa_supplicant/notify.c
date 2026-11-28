@@ -29,6 +29,13 @@
 #include "sme.h"
 #include "notify.h"
 
+/* ReactOS: see notify.h */
+void (*wpas_reactos_state_hook)(struct wpa_supplicant *wpa_s,
+				enum wpa_states new_state,
+				enum wpa_states old_state);
+void (*wpas_reactos_scan_done_hook)(struct wpa_supplicant *wpa_s,
+				    int success);
+
 int wpas_notify_supplicant_initialized(struct wpa_global *global)
 {
 #ifdef CONFIG_CTRL_IFACE_DBUS_NEW
@@ -93,6 +100,10 @@ void wpas_notify_state_changed(struct wpa_supplicant *wpa_s,
 
 	if (wpa_s->p2p_mgmt)
 		return;
+
+	/* ReactOS: see notify.h */
+	if (wpas_reactos_state_hook)
+		wpas_reactos_state_hook(wpa_s, new_state, old_state);
 
 	/* notify the new DBus API */
 	wpas_dbus_signal_prop_changed(wpa_s, WPAS_DBUS_PROP_STATE);
@@ -295,6 +306,10 @@ void wpas_notify_scan_done(struct wpa_supplicant *wpa_s, int success)
 {
 	if (wpa_s->p2p_mgmt)
 		return;
+
+	/* ReactOS: see notify.h */
+	if (wpas_reactos_scan_done_hook)
+		wpas_reactos_scan_done_hook(wpa_s, success);
 
 	wpas_dbus_signal_scan_done(wpa_s, success);
 }
