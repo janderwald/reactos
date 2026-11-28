@@ -32,6 +32,10 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(wlanapi);
 
+/* notify.c */
+VOID
+WlanCloseNotifications(HANDLE hClientHandle);
+
 DWORD
 WlanRpcStatusToWinError(RPC_STATUS Status)
 {
@@ -204,19 +208,23 @@ WlanCloseHandle(IN HANDLE hClientHandle,
                 PVOID pReserved)
 {
     DWORD dwResult = ERROR_SUCCESS;
+    HANDLE hHandle = hClientHandle;
 
     if ((pReserved != NULL) || (hClientHandle == NULL))
         return ERROR_INVALID_PARAMETER;
 
     RpcTryExcept
     {
-        dwResult = _RpcCloseHandle(&hClientHandle);
+        dwResult = _RpcCloseHandle(&hHandle);
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
     {
         dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
     }
     RpcEndExcept;
+
+    /* The service has ended the wait of the notification thread */
+    WlanCloseNotifications(hClientHandle);
 
     return dwResult;
 }
@@ -302,18 +310,6 @@ WlanGetInterfaceCapability(IN HANDLE hClientHandle,
     return ERROR_SUCCESS;
 }
 
-DWORD WINAPI WlanRegisterNotification(IN HANDLE hClientHandle,
-                                      IN DWORD dwNotifSource,
-                                      IN BOOL bIgnoreDuplicate,
-                                      WLAN_NOTIFICATION_CALLBACK funcCallback,
-                                      PVOID pCallbackContext,
-                                      PVOID pReserved,
-                                      PDWORD pdwPrevNotifSource)
-{
-    UNIMPLEMENTED;
-    return ERROR_SUCCESS;
-}
-
 DWORD
 WINAPI
 WlanReasonCodeToString(IN DWORD dwReasonCode,
@@ -378,11 +374,24 @@ WlanGetAvailableNetworkList(IN HANDLE hClientHandle,
                             PVOID pReserved,
                             OUT PWLAN_AVAILABLE_NETWORK_LIST *ppAvailableNetworkList)
 {
+    DWORD dwResult = ERROR_SUCCESS;
+
     if ((pReserved != NULL) || (pInterfaceGuid == NULL) || (hClientHandle == NULL) || (ppAvailableNetworkList == NULL))
         return ERROR_INVALID_PARAMETER;
 
-    UNIMPLEMENTED;
-    return ERROR_SUCCESS;
+    *ppAvailableNetworkList = NULL;
+
+    RpcTryExcept
+    {
+        dwResult = _RpcGetAvailableNetworkList(hClientHandle, pInterfaceGuid, dwFlags, ppAvailableNetworkList);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    return dwResult;
 }
 
 DWORD
@@ -396,14 +405,49 @@ WlanGetNetworkBssList(
     _Reserved_ PVOID pReserved,
     _Outptr_ PWLAN_BSS_LIST *ppWlanBssList)
 {
+    DWORD dwResult = ERROR_SUCCESS;
+    DWORD dwBssListSize = 0;
+    LPBYTE pBssList = NULL;
+
     if ((pReserved != NULL) || (pInterfaceGuid == NULL) || (hClientHandle == NULL) || (ppWlanBssList == NULL))
         return ERROR_INVALID_PARAMETER;
 
-    *ppWlanBssList = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(**ppWlanBssList));
-    (*ppWlanBssList)->dwTotalSize = sizeof(**ppWlanBssList);
+    *ppWlanBssList = NULL;
 
-    UNIMPLEMENTED;
-    return ERROR_SUCCESS;
+    /* The service returns the WLAN_BSS_LIST as one block, the IEs follow
+     * the entries and are reached through their ulIeOffset */
+    RpcTryExcept
+    {
+        dwResult = _RpcGetNetworkBssList(hClientHandle,
+                                         pInterfaceGuid,
+                                         pDot11Ssid,
+                                         (short)dot11BssType,
+                                         bSecurityEnabled,
+                                         &dwBssListSize,
+                                         &pBssList);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    if (dwResult == ERROR_SUCCESS)
+    {
+        if (pBssList == NULL || dwBssListSize < FIELD_OFFSET(WLAN_BSS_LIST, wlanBssEntries))
+        {
+            if (pBssList)
+                midl_user_free(pBssList);
+            return ERROR_INVALID_DATA;
+        }
+        *ppWlanBssList = (PWLAN_BSS_LIST)pBssList;
+    }
+    else if (pBssList)
+    {
+        midl_user_free(pBssList);
+    }
+
+    return dwResult;
 }
 
 void __RPC_FAR * __RPC_USER

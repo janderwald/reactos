@@ -32,6 +32,10 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(wlanapi);
 
+/* main.c */
+DWORD
+WlanRpcStatusToWinError(RPC_STATUS Status);
+
 DWORD
 WINAPI
 WlanDeleteProfile(IN HANDLE hClientHandle,
@@ -93,11 +97,32 @@ WlanGetProfile(IN HANDLE hClientHandle,
                DWORD *pdwFlags,
                PDWORD pdwGrantedAccess)
 {
-    if ((pReserved != NULL) || (hClientHandle == NULL) || (pInterfaceGuid == NULL) || (pstrProfileXml  == NULL))
+    DWORD dwResult;
+    DWORD dwFlags;
+
+    if ((pReserved != NULL) || (hClientHandle == NULL) || (pInterfaceGuid == NULL) || (pstrProfileXml  == NULL) ||
+        (strProfileName == NULL))
         return ERROR_INVALID_PARAMETER;
 
-    UNIMPLEMENTED;
-    return ERROR_SUCCESS;
+    /* In: WLAN_PROFILE_GET_PLAINTEXT_KEY, out: the profile flags */
+    dwFlags = pdwFlags ? *pdwFlags : 0;
+    *pstrProfileXml = NULL;
+
+    RpcTryExcept
+    {
+        dwResult = _RpcGetProfile(hClientHandle, pInterfaceGuid, (wchar_t *)strProfileName,
+                                  pstrProfileXml, &dwFlags, pdwGrantedAccess);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    if (dwResult == ERROR_SUCCESS && pdwFlags)
+        *pdwFlags = dwFlags;
+
+    return dwResult;
 }
 
 DWORD
@@ -111,11 +136,23 @@ WlanSetProfile(IN HANDLE hClientHandle,
                PVOID pReserved,
                OUT DWORD *pdwReasonCode)
 {
+    DWORD dwResult;
+
     if ((pReserved != NULL) || (hClientHandle == NULL) || (pInterfaceGuid == NULL) || (strProfileXml == NULL) || (pdwReasonCode == NULL))
         return ERROR_INVALID_PARAMETER;
 
-    UNIMPLEMENTED;
-    return ERROR_SUCCESS;
+    RpcTryExcept
+    {
+        dwResult = _RpcSetProfile(hClientHandle, pInterfaceGuid, dwFlags, (wchar_t *)strProfileXml,
+                                  (wchar_t *)strAllUserProfileSecurity, bOverwrite, pdwReasonCode);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    return dwResult;
 }
 
 DWORD
@@ -160,11 +197,24 @@ WlanGetProfileList(IN HANDLE hClientHandle,
                    PVOID pReserved,
                    OUT PWLAN_PROFILE_INFO_LIST *ppProfileList)
 {
+    DWORD dwResult;
+
     if ((pReserved != NULL) || (hClientHandle == NULL) || (pInterfaceGuid == NULL) || (ppProfileList  == NULL))
         return ERROR_INVALID_PARAMETER;
 
-    UNIMPLEMENTED;
-    return ERROR_SUCCESS;
+    *ppProfileList = NULL;
+
+    RpcTryExcept
+    {
+        dwResult = _RpcGetProfileList(hClientHandle, pInterfaceGuid, ppProfileList);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    return dwResult;
 }
 
 DWORD
@@ -175,9 +225,53 @@ WlanSetProfileList(IN HANDLE hClientHandle,
                    IN LPCWSTR *strProfileNames,
                    PVOID pReserved)
 {
+    DWORD dwResult;
+    DWORD i;
+
     if ((pReserved != NULL) || (hClientHandle == NULL) || (pInterfaceGuid == NULL) || (strProfileNames  == NULL) || (dwItems == 0))
         return ERROR_INVALID_PARAMETER;
 
-    UNIMPLEMENTED;
-    return ERROR_SUCCESS;
+    for (i = 0; i < dwItems; i++)
+    {
+        if (strProfileNames[i] == NULL)
+            return ERROR_INVALID_PARAMETER;
+    }
+
+    RpcTryExcept
+    {
+        dwResult = _RpcSetProfileList(hClientHandle, pInterfaceGuid, dwItems, (WLANSVC_PROFILE_NAME *)strProfileNames);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    return dwResult;
+}
+
+DWORD
+WINAPI
+WlanSetProfilePosition(IN HANDLE hClientHandle,
+                       IN const GUID *pInterfaceGuid,
+                       IN LPCWSTR strProfileName,
+                       IN DWORD dwPosition,
+                       PVOID pReserved)
+{
+    DWORD dwResult;
+
+    if ((pReserved != NULL) || (hClientHandle == NULL) || (pInterfaceGuid == NULL) || (strProfileName == NULL))
+        return ERROR_INVALID_PARAMETER;
+
+    RpcTryExcept
+    {
+        dwResult = _RpcSetProfilePosition(hClientHandle, pInterfaceGuid, (wchar_t *)strProfileName, dwPosition);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwResult = WlanRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    return dwResult;
 }

@@ -5,6 +5,7 @@ spec2def(wlanapi.dll wlanapi.spec ADD_IMPORTLIB)
 
 list(APPEND SOURCE
     main.c
+    notify.c
     profile.c
     ${CMAKE_CURRENT_BINARY_DIR}/wlanapi_stubs.c
     ${CMAKE_CURRENT_BINARY_DIR}/wlanapi.def

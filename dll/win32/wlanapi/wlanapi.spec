@@ -10,7 +10,7 @@
 @ stub WlanGetFilterList
 @ stdcall WlanGetInterfaceCapability (ptr ptr ptr ptr)
 @ stdcall WlanGetNetworkBssList(ptr ptr ptr long long ptr ptr)
-@ stdcall WlanGetProfile (ptr ptr ptr ptr ptr long ptr)
+@ stdcall WlanGetProfile (ptr ptr wstr ptr ptr ptr ptr)
 @ stdcall WlanGetProfileCustomUserData (ptr ptr ptr ptr ptr ptr)
 @ stdcall WlanGetProfileList (ptr ptr ptr ptr)
 @ stub WlanGetSecuritySettings
@@ -31,6 +31,6 @@
 @ stub WlanSetProfileEapUserData
 @ stub WlanSetProfileEapXmlUserData
 @ stdcall WlanSetProfileList (ptr ptr long ptr ptr)
-@ stub WlanSetProfilePosition
+@ stdcall WlanSetProfilePosition (ptr ptr wstr long ptr)
 @ stub WlanSetPsdIEDataList
 @ stdcall WlanSetSecuritySettings (ptr long ptr)
